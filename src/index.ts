@@ -6,9 +6,34 @@ import mime from 'mime'
 type Bindings = {
   MY_BUCKET: R2Bucket
   GEMINI_API_KEY: string
+  ALLOWED_ORIGINS?: string
 }
 
 const app = new Hono<{ Bindings: Bindings }>()
+
+// CORS middleware using env-configured allowlist
+app.use('*', async (c, next) => {
+  const originsEnv = (c.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const origin = c.req.header('Origin') || ''
+  const isAllowed = originsEnv.includes(origin)
+
+  if (c.req.method === 'OPTIONS') {
+    const reqHeaders = c.req.header('Access-Control-Request-Headers') || ''
+    return c.body(null, 204, {
+      'Access-Control-Allow-Origin': isAllowed ? origin : 'null',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': reqHeaders || 'Content-Type, Authorization',
+      'Access-Control-Allow-Credentials': 'true',
+      Vary: 'Origin',
+    })
+  }
+
+  await next()
+
+  c.header('Access-Control-Allow-Origin', isAllowed ? origin : 'null')
+  c.header('Access-Control-Allow-Credentials', 'true')
+  c.header('Vary', 'Origin')
+})
 
 async function generateAndSaveImage(
   idea: string,
@@ -58,7 +83,7 @@ async function generateAndSaveImage(
         for (let i = 0; i < binaryString.length; i++) {
           buffer[i] = binaryString.charCodeAt(i)
         }
-        
+
 
         const timestamp = Date.now()
         const randomId = Math.random().toString(36).substring(2, 15)
@@ -73,9 +98,9 @@ async function generateAndSaveImage(
               contentType: inlineData.mimeType || 'image/png',
             },
           })
-          
+
           console.log(`Successfully saved to R2: ${key}`, result)
-          
+
           // 公開URLを生成
           imageUrl = `https://pub-6267862dac6d4c4eb2b79cc1f4d5d3f5.r2.dev/${key}`
           imageGenerated = true
